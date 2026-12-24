@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, weekday } from './dates.mjs';
 import * as logic from '../src/logic.js';
 import * as importer from '../src/import.js';
 import * as inferer from '../src/infer.js';
@@ -43,8 +44,8 @@ function setup({ batchFails = () => false, deleteFails = false, deleteChanged = 
     candidate: importer.buildCandidate(importer.parseTimetableText(TEXT)),
   };
   for (const [start, end] of [
-    ['function insertRows(', 'function addMinutes('],
-    ['function activationStatements(', 'async function activateDraft('],
+    ['const projectionStatements=', 'const starterPeriods='],
+    ['const activationStatements=', 'async function activateDraft('],
     ['const comparisonReady=', '// Import saves a new draft'],
     ['async function saveImport(', 'function previewGrid('],
   ]) vm.runInContext(source(start, end), context);
@@ -131,7 +132,7 @@ describe('comparison for the replace diff', () => {
   function compare({ fail = false } = {}) {
     const pending = [];
     const context = vm.createContext({
-      failText: logic.failText, console, DB: '/db', importReview: null,
+      ...importer, failText: logic.failText, console, DB: '/db', importReview: null,
       timetables: [
         { id: 'tt-a', member_id: 'a', status: 'active', revision: 1, name: 'A' },
         { id: 'tt-b', member_id: 'b', status: 'active', revision: 1, name: 'B' },
@@ -192,7 +193,7 @@ describe('redrawing forms', () => {
 describe('review form', () => {
   it('re-renders with the values submitted before a failed save, not the defaults', () => {
     const context = vm.createContext({
-      ...logic, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
+      ...logic, ...importer, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
       members: [{ id: 'student', name: 'Sam', role: 'child' }], adult: () => true, nameOf: () => 'Sam',
       esc: v => String(v ?? ''), previewGrid: () => '', diffHtml: () => '', comparisonReady: () => true,
       cycleText: () => '2-day rotation',
@@ -201,7 +202,7 @@ describe('review form', () => {
         values: { name: 'Autumn', start_date: '2026-09-01', end_date: '2026-12-18', phase_date: '2026-09-15', phase: '4', consumes: 'on', cycle_length: '7' },
       },
     });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
     const html = vm.runInContext('importCard()', context);
     for (const fragment of ['name="cycle_length" type="number" min="5" max="10" value="7"', 'value="Autumn"', 'value="2026-09-01"', 'value="2026-12-18"', 'value="2026-09-15"', 'value="4"', 'checked>']) expect(html).toContain(fragment);
   });
@@ -214,7 +215,7 @@ describe('import form input', () => {
     const nodes = { '#importPreview': { innerHTML: '' }, '#importDiff': { innerHTML: '' } };
     let renders = 0;
     const context = vm.createContext({
-      root, importText: '', message: () => {}, render: () => { renders++; },
+      ...importer, root, importText: '', message: () => {}, render: () => { renders++; },
       previewGrid: c => `grid:${c.cycle_length}`, diffHtml: r => `diff:${r.candidate.cycle_length}`,
       FormData: class { constructor(form) { return Object.entries(form.values); } },
       importReview: { student: 'a', candidate: { cycle_kind: 'weekly', cycle_length: 2, min_cycle_length: 1 } },
@@ -441,7 +442,6 @@ describe('replacing a timetable', () => {
   it("ignores a comparison loaded for a different student", async () => {
     const app = setup({ exceptions: [halfTerm] });
     app.context.form.values.keep_exceptions = 'on';
-    vm.runInContext(source('function importDraft(', 'function previewGrid('), app.context);
     app.context.importReview.compare = { ...app.context.importReview.compare, student: 'someone-else' };
     expect(vm.runInContext('importDraft(importReview, form.values, "student", importReview.candidate)', app.context).kept).toEqual([]);
   });
@@ -474,7 +474,7 @@ describe('replacing a timetable', () => {
 
 describe('comparison readiness', () => {
   const ready = (compare, timetables) => {
-    const context = vm.createContext({ timetables });
+    const context = vm.createContext({ ...importer, timetables });
     vm.runInContext(source('const comparisonReady=', '// Import saves a new draft'), context);
     context.r = { student: 's', compare };
     return vm.runInContext('comparisonReady(r)', context);
@@ -494,13 +494,13 @@ describe('review form defaults when replacing', () => {
   const card = values => {
     const base = { student: 'student', state: 'ready', timetable: { id: 'old', name: 'Old', start_date: '2026-09-02', end_date: '2027-07-16' }, exceptions: [{ id: 'x' }, { id: 'y' }] };
     const context = vm.createContext({
-      ...logic, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16',
+      ...logic, ...importer, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16',
       timetables: [], members: [{ id: 'student', name: 'Sam', role: 'child' }], adult: () => true, nameOf: () => 'Sam',
       esc: v => String(v ?? ''), previewGrid: () => '', diffHtml: () => '', comparisonReady: () => true, cycleText: () => '',
       importReview: { student: 'student', digest: 'd', compare: base, values,
         candidate: { errors: [], warnings: [], periods: [], lessons: [], cycle_kind: 'weekly', cycle_length: 2, min_cycle_length: 1 } },
     });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
     return vm.runInContext('importCard()', context);
   };
 
@@ -519,13 +519,16 @@ describe('review form defaults when replacing', () => {
 describe('calendar import', () => {
   // A three-day rotation over six weeks with the school closed on Wed 16 Sep.
   const observations = [];
-  for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = logic.addDays(date, 1)) {
-    if (logic.weekday(date) > 4 || date === '2026-09-16') continue;
+  for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = addDays(date, 1)) {
+    if (weekday(date) > 4 || date === '2026-09-16') continue;
     observations.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: ['Maths', 'Art', 'PE'][n++ % 3], room: '', teacher: '', notes: '' });
   }
   observations.push({ all_day: true, date: '2026-09-16', end_date: '2026-09-16', start_time: '', end_time: '', subject: 'Staff training', room: '', teacher: '', notes: '' });
-  const inference = inferer.inferTimetable({ observations, warnings: [], errors: [] });
-  const candidate = inferer.candidateForFit(inference, observations);
+  let inference, candidate;
+  beforeEach(() => {
+    inference = inferer.inferTimetable({ observations, warnings: [], errors: [] });
+    candidate = inferer.candidateForFit(inference, observations);
+  });
   const review = (app, values) => {
     Object.assign(app.context.importReview, { source_kind: 'ics', candidate, inference, observations, fit: 0 });
     Object.assign(app.context.form.values, { start_date: '2026-09-07', end_date: '2026-10-16', phase_date: '2026-09-17', phase: '2' }, values);
@@ -642,13 +645,13 @@ describe('calendar import', () => {
   it('switches to another fitting cycle, dropping the old cycle position and days off but keeping other answers', async () => {
     const handlers = {};
     const alternating = [];
-    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = logic.addDays(date, 1)) {
-      if (logic.weekday(date) < 5) alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
+    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = addDays(date, 1)) {
+      if (weekday(date) < 5) alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
     }
     const both = inferer.inferTimetable({ observations: alternating, warnings: [], errors: [] });
     let renders = 0;
     const context = vm.createContext({
-      ...logic, root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: () => null }, render: () => { renders++; }, message: e => { throw e; },
+      ...logic, ...importer, root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: () => null }, render: () => { renders++; }, message: e => { throw e; },
       candidateForFit: inferer.candidateForFit, loadComparison: vi.fn(async () => {}),
       importReview: { phaseEdited: true, inference: both, observations: alternating, fit: 0, candidate: inferer.candidateForFit(both, alternating, 0), values: { name: 'Autumn', fit: '1', phase: '2', phase_date: '2026-09-08', 'holiday:0': 'on', 'once:0': 'on' } },
     });
@@ -666,14 +669,14 @@ describe('calendar import', () => {
   it('keeps the known date inside a moved term when the cycle changes, skipping kept overrides, and returns focus to the cycle', async () => {
     const handlers = {};
     const alternating = [];
-    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = logic.addDays(date, 1)) {
-      if (logic.weekday(date) < 5) alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
+    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = addDays(date, 1)) {
+      if (weekday(date) < 5) alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
     }
     const both = inferer.inferTimetable({ observations: alternating, warnings: [], errors: [] });
     const focused = [], note = { textContent: '' };
     const context = vm.createContext({
-      root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: sel => (sel === '#importFollow' ? note : sel === '[name="fit"]' ? { focus: () => focused.push('fit') } : null) },
-      render: () => {}, message: e => { throw e; }, candidateForFit: inferer.candidateForFit, clipExceptions: logic.clipExceptions, loadComparison: async () => {},
+      ...importer, root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: sel => (sel === '#importFollow' ? note : sel === '[name="fit"]' ? { focus: () => focused.push('fit') } : null) },
+      render: () => {}, message: e => { throw e; }, candidateForFit: inferer.candidateForFit, loadComparison: async () => {},
       importReview: { student: 's', inference: both, observations: alternating, fit: 0, candidate: inferer.candidateForFit(both, alternating, 0), values: { start_date: '2026-10-05', end_date: '2026-10-16' },
         compare: { student: 's', state: 'ready', exceptions: [{ kind: 'day_override', start_date: '2026-10-05', end_date: '2026-10-05', override_slot: 0 }] } },
     });
@@ -690,14 +693,14 @@ describe('calendar import', () => {
   it('moves the default known date off a kept override when the student changes, announces it after redrawing, and clears the note on a manual edit', async () => {
     const handlers = {};
     const alternating = [];
-    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = logic.addDays(date, 1)) {
-      if (logic.weekday(date) < 5) alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
+    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = addDays(date, 1)) {
+      if (weekday(date) < 5) alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
     }
     const both = inferer.inferTimetable({ observations: alternating, warnings: [], errors: [] });
     const events = [];
     let note = { textContent: '' };
     const context = vm.createContext({
-      ...logic, root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: sel => (sel === '#importFollow' ? note : null) },
+      ...logic, ...importer, root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: sel => (sel === '#importFollow' ? note : null) },
       render: () => { events.push('render'); note = { textContent: '' }; }, message: e => { throw e; }, candidateForFit: inferer.candidateForFit,
       importReview: { student: 'a', inference: both, observations: alternating, fit: 0, candidate: inferer.candidateForFit(both, alternating, 0), compare: { student: 'a', state: 'none' } },
     });
@@ -715,19 +718,19 @@ describe('calendar import', () => {
 
   it('starts the review from the calendar: its term, suggested date, days off and cycle choices', () => {
     const alternating = [];
-    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = logic.addDays(date, 1)) {
-      if (logic.weekday(date) < 5 && date !== '2026-09-29' && date !== '2026-09-30') alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
+    for (let date = '2026-09-07', n = 0; date < '2026-10-17'; date = addDays(date, 1)) {
+      if (weekday(date) < 5 && date !== '2026-09-29' && date !== '2026-09-30') alternating.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: n++ % 2 ? 'Art' : 'Maths', room: '', teacher: '', notes: '' });
     }
     const both = inferer.inferTimetable({ observations: alternating, warnings: [], errors: [] });
     const context = vm.createContext({
-      ...logic, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
+      ...logic, ...importer, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
       members: [{ id: 'student', name: 'Sam', role: 'child' }], adult: () => true, nameOf: () => 'Sam', crypto: { randomUUID: () => 'id' }, now: () => 'now',
-      esc: v => String(v ?? ''), previewGrid: () => '', diffHtml: () => '', comparisonReady: () => true, anchorFromPhase: logic.anchorFromPhase, checkObservedDays: inferer.checkObservedDays,
+      esc: v => String(v ?? ''), previewGrid: () => '', diffHtml: () => '', comparisonReady: () => true, checkObservedDays: inferer.checkObservedDays,
       cycleText: t => `${t.cycle_kind} ${t.cycle_length}`,
       importReview: { student: 'student', digest: 'd', source_kind: 'ics', compare: { student: 'student', state: 'none' }, fit: 1, candidate: inferer.candidateForFit(both, alternating, 1) },
     });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
-    vm.runInContext(source('function importDraft(', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
+    vm.runInContext(source('const importDraft=', 'function previewGrid('), context);
     const card = vm.runInContext('importCard()', context);
     for (const fragment of ['name="start_date" type="date" value="2026-09-07"', 'name="end_date" type="date" value="2026-10-16"', 'name="phase_date" type="date" value="2026-09-07"',
       '<option value="0" >weekly 2</option><option value="1" selected>day_rotation 2</option>', 'name="holiday:0" type="checkbox" style="width:auto" checked> 2026-09-29 to 2026-09-30 · No lessons',
@@ -738,7 +741,7 @@ describe('calendar import', () => {
 
 describe('calendar review screen', () => {
   const baseContext = extra => vm.createContext({
-    ...logic, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
+    ...logic, ...importer, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
     members: [{ id: 'student', name: 'Sam', role: 'child' }], adult: () => true, nameOf: () => 'Sam',
     esc: v => String(v ?? ''), previewGrid: () => '', diffHtml: () => '', comparisonReady: () => true, cycleText: t => `${t.cycle_kind} ${t.cycle_length}`,
     ...extra,
@@ -750,7 +753,7 @@ describe('calendar review screen', () => {
       term: { start: '2026-09-07', end: '2026-12-18' }, holidays, unmatched: { count: 0, items: [] }, variations: { count: 0, items: [] }, subjectChanges: { count: 0, items: [] } };
     const candidate = { errors: [], warnings: [], periods: [], lessons: [], cycle_kind: 'weekly', cycle_length: 2, min_cycle_length: 1, ics };
     const context = baseContext({ checkObservedDays: () => ({ checked: 0, mismatched: [] }), importDraft: () => { throw new Error('skip'); }, importReview: { student: 'student', digest: 'd', source_kind: 'ics', fit: 0, compare: { student: 'student', state: 'none' }, candidate } });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
     const card = vm.runInContext('importCard()', context);
     expect(card).toContain('name="holiday:0" type="checkbox" style="width:auto" checked>');
     expect(card).toContain('name="holiday:1" type="checkbox" style="width:auto" >');
@@ -759,13 +762,13 @@ describe('calendar review screen', () => {
   it('keeps the known date of the day the review opened when it is still open after midnight', () => {
     const candidate = { errors: [], warnings: [], periods: [], lessons: [], cycle_kind: 'weekly', cycle_length: 1, min_cycle_length: 1 };
     const context = baseContext({ today: '2026-09-17', importReview: { student: 'student', digest: 'd', today: '2026-09-16', compare: { student: 'student', state: 'none' }, candidate } });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
     expect(vm.runInContext('importCard()', context)).toContain('name="phase_date" type="date" value="2026-09-16"');
   });
 
   it('offers the other cycles when the chosen one cannot be built', () => {
     const context = baseContext({ importReview: { student: 'student', fit: 0, candidate: { errors: ['Lessons clash'], warnings: [], ics: { fits: [{ cycle_kind: 'weekly', cycle_length: 2 }, { cycle_kind: 'day_rotation', cycle_length: 2 }] } } } });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
     expect(vm.runInContext('importCard()', context)).toContain('<div id="importFit" class="fields"><label>Try another cycle<select name="fit" ><option value="0" selected>weekly 2</option><option value="1" >day_rotation 2</option></select></label></div>');
   });
 
@@ -774,7 +777,7 @@ describe('calendar review screen', () => {
     const context = baseContext({ importReview: { student: 'student', digest: 'd', values: { start_date: '2026-09-01', end_date: '2026-12-18' },
       compare: { student: 'student', state: 'ready', timetable: { id: 'old', name: 'Old', start_date: '2026-09-01', end_date: '2027-07-16' }, exceptions },
       candidate: { errors: [], warnings: [], periods: [], lessons: [], cycle_kind: 'weekly', cycle_length: 2, min_cycle_length: 1 } } });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
     expect(vm.runInContext('importCard()', context)).toContain('Keep 2 holidays and day overrides from Old<span id="importKeptOutside"> (1 outside the new term is left out)</span></label>');
   });
 
@@ -782,7 +785,7 @@ describe('calendar review screen', () => {
     const handlers = {};
     const check = { innerHTML: 'before' };
     const context = vm.createContext({
-      root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: () => check },
+      ...importer, root: { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); }, querySelector: () => check },
       importCheckHtml: () => 'after', FormData: class { constructor(form) { return Object.entries(form.values); } },
       importReview: { candidate: { ics: {} } },
     });
@@ -796,7 +799,7 @@ describe('calendar review screen', () => {
   it('recognises a calendar re-downloaded later as the same import, and passes the household zone as set', async () => {
     const digests = [], zones = [];
     const context = vm.createContext({
-      ...logic, today: '2026-09-16', householdZone: null, members: [], me: { id: 'adult' }, adult: () => false, render: () => {}, loadComparison: async () => {}, followTerm: vi.fn(() => ''),
+      ...logic, ...importer, today: '2026-09-16', householdZone: null, members: [], me: { id: 'adult' }, adult: () => false, render: () => {}, loadComparison: async () => {}, followTerm: vi.fn(() => ''),
       parseIcs: (text, opts) => { zones.push(opts.timezone); return { observations: [], warnings: [], errors: [] }; },
       inferTimetable: () => ({}), candidateForFit: () => ({ errors: [] }), buildCandidate: () => ({ errors: [] }), parseTimetableText: () => ({}),
       digestText: async text => { digests.push(text); return 'd'; },
@@ -816,26 +819,29 @@ describe('calendar review screen', () => {
 describe('calendar days off that the rotation counts', () => {
   // Lessons Mon, Tue, Thu, Fri; a six-day rotation that also counts every Wednesday (the student is part-time).
   const observations = [];
-  for (let date = '2026-09-07', n = 0; date < '2026-11-02'; date = logic.addDays(date, 1)) {
-    if (logic.weekday(date) > 4) continue;
+  for (let date = '2026-09-07', n = 0; date < '2026-11-02'; date = addDays(date, 1)) {
+    if (weekday(date) > 4) continue;
     const day = n++ % 6;
-    if (logic.weekday(date) !== 2) observations.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: `Day ${day + 1}`, room: '', teacher: '', notes: '' });
+    if (weekday(date) !== 2) observations.push({ all_day: false, date, end_date: date, start_time: '08:30', end_time: '09:20', subject: `Day ${day + 1}`, room: '', teacher: '', notes: '' });
   }
-  const inference = inferer.inferTimetable({ observations, warnings: [], errors: [] });
-  const candidate = inferer.candidateForFit(inference, observations);
+  let inference, candidate;
+  beforeEach(() => {
+    inference = inferer.inferTimetable({ observations, warnings: [], errors: [] });
+    candidate = inferer.candidateForFit(inference, observations);
+  });
 
   it('shows every Wednesday as one row, counted and unticked, and saves no holidays unless ticked', async () => {
     expect(candidate).toMatchObject({ cycle_kind: 'day_rotation', cycle_length: 6 });
     expect(candidate.ics.holidays).toEqual([{ start_date: '2026-09-09', end_date: '2026-10-28', days: 8, dates: expect.any(Array), counted: true, label: 'No lessons on Wednesdays', ticked: false }]);
     const context = vm.createContext({
-      ...logic, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
+      ...logic, ...importer, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
       members: [{ id: 'student', name: 'Sam', role: 'child' }], adult: () => true, nameOf: () => 'Sam', crypto: { randomUUID: () => 'id' }, now: () => 'now',
       esc: v => String(v ?? ''), previewGrid: () => '', diffHtml: () => '', comparisonReady: () => true, checkObservedDays: inferer.checkObservedDays,
       cycleText: t => `${t.cycle_kind} ${t.cycle_length}`,
       importReview: { student: 'student', digest: 'd', source_kind: 'ics', compare: { student: 'student', state: 'none' }, fit: 0, candidate },
     });
-    vm.runInContext(source('function importCard(', 'async function savePeriod('), context); vm.runInContext(source('// Lessons seen only once', 'function previewGrid('), context);
-    vm.runInContext(source('function importDraft(', 'function previewGrid('), context);
+    vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
+    vm.runInContext(source('const importDraft=', 'function previewGrid('), context);
     const card = vm.runInContext('importCard()', context);
     expect(card).toContain('name="holiday:0" type="checkbox" style="width:auto" > 8 days, 2026-09-09 to 2026-10-28 · No lessons on Wednesdays · counted as a school day');
     expect(card).toContain('All 32 school days in the calendar land on the same cycle day.');
@@ -855,19 +861,22 @@ describe('lessons seen only once on the review', () => {
   // A one-week timetable with a free Wednesday 10:30 bell until Drama appears there on the last Wednesday.
   const observations = [];
   const BELLS = [['08:30', '09:30'], ['09:30', '10:30'], ['10:30', '11:30']];
-  for (let date = '2026-09-07'; date < '2026-10-17'; date = logic.addDays(date, 1)) {
-    const day = logic.weekday(date);
+  for (let date = '2026-09-07'; date < '2026-10-17'; date = addDays(date, 1)) {
+    const day = weekday(date);
     if (day > 4) continue;
     BELLS.forEach(([start_time, end_time], p) => {
       const subject = day === 2 && p === 2 ? (date === '2026-10-14' ? 'Drama' : null) : `S${day} P${p}`;
       if (subject) observations.push({ all_day: false, date, end_date: date, start_time, end_time, subject, room: '', teacher: '', notes: '' });
     });
   }
-  const inference = inferer.inferTimetable({ observations, warnings: [], errors: [] });
-  const real = inferer.candidateForFit(inference, observations);
   // The calendar's own "lesson" item, plus a "day" item standing for Monday's lessons (a day filled from its one date).
-  const monday = real.lessons.filter(l => l.slot === 0);
-  const candidate = { ...real, ics: { ...real.ics, seenOnce: [{ kind: 'day', ticked: true, text: 'Mon: from one day', lessons: monday }, ...real.ics.seenOnce] } };
+  let inference, real, candidate;
+  beforeEach(() => {
+    inference = inferer.inferTimetable({ observations, warnings: [], errors: [] });
+    real = inferer.candidateForFit(inference, observations);
+    const monday = real.lessons.filter(l => l.slot === 0);
+    candidate = { ...real, ics: { ...real.ics, seenOnce: [{ kind: 'day', ticked: true, text: 'Mon: from one day', lessons: monday }, ...real.ics.seenOnce] } };
+  });
   const saveWith = async values => {
     const app = setup({ active: null });
     Object.assign(app.context.importReview, { source_kind: 'ics', candidate, inference, observations, fit: 0 });
@@ -904,14 +913,14 @@ describe('lessons seen only once on the review', () => {
   it('shows the boxes with their defaults, previews the chosen lessons, and redraws the preview when a box changes', async () => {
     const shown = [];
     const context = vm.createContext({
-      ...logic, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
+      ...logic, ...importer, busy: false, importing: false, DB: '/db', me: { id: 'adult', role: 'adult' }, today: '2026-09-16', timetables: [],
       members: [{ id: 'student', name: 'Sam', role: 'child' }], adult: () => true, nameOf: () => 'Sam', crypto: { randomUUID: () => 'id' }, now: () => 'now',
       esc: v => String(v ?? ''), previewGrid: c => { shown.push(c.lessons.map(l => l.subject)); return 'grid'; }, diffHtml: (r, c) => `diff ${c.lessons.length}`, comparisonReady: () => true, checkObservedDays: inferer.checkObservedDays,
       cycleText: t => `${t.cycle_kind} ${t.cycle_length}`,
       importReview: { student: 'student', digest: 'd', source_kind: 'ics', compare: { student: 'student', state: 'none' }, fit: 0, candidate },
     });
     vm.runInContext(source('function importCard(', 'async function savePeriod('), context);
-    vm.runInContext(source('function importDraft(', 'function previewGrid('), context);
+    vm.runInContext(source('const importDraft=', 'function previewGrid('), context);
     const card = vm.runInContext('importCard()', context);
     expect(card).toContain('<legend>Seen only once: check these</legend>');
     expect(card).toContain('name="once:0" type="checkbox" style="width:auto" checked> Mon: from one day');

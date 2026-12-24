@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { candidateForFit, checkObservedDays, inferTimetable, markerOf, suggestedHolidays } from '../src/infer.js';
-import { addDays, mondayOf, weekday } from '../src/logic.js';
+import { addDays, mondayOf, weekday } from './dates.mjs';
 
 const BELLS = [['08:30', '09:20'], ['09:25', '10:15']];
 const lesson = (date, p, subject, extra = {}) => ({ all_day: false, date, end_date: date, start_time: BELLS[p][0], end_time: BELLS[p][1], subject, room: '', teacher: '', notes: '', ...extra });
@@ -146,7 +146,8 @@ describe('the candidate for a cycle', () => {
 
 describe('checking a timetable against the calendar', () => {
   const observations = term({ weeks: 6, closed: ['2026-09-16'], subjects: (_, n) => [`Day ${n % 3 + 1}`] });
-  const c = candidateForFit(infer(observations), observations);
+  let c;
+  beforeEach(() => { c = candidateForFit(infer(observations), observations); });
   const t = { id: 't', name: 'T', cycle_kind: 'day_rotation', cycle_length: 3, start_date: '2026-09-07', end_date: '2026-10-16', anchor_date: '2026-09-07', override_consumes_cycle_day: 0 };
   const closed = [{ kind: 'no_school', start_date: '2026-09-16', end_date: '2026-09-16' }];
 

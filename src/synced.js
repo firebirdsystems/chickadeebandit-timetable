@@ -148,3 +148,21 @@ export function parseSyncedCalendar(rows, { timezone, source, today, now = `${to
   observations.sort((x, y) => x.date.localeCompare(y.date) || x.start_time.localeCompare(y.start_time));
   return { observations, warnings, errors: [] };
 }
+
+/** What to call a calendar in the list: its own name, else its provider, numbered when there are several. */
+export function sourceName(src, sources) {
+  if (src.name) return src.name;
+  const kind = src.provider === 'google' ? 'Google calendar' : src.provider === 'apple' ? 'Apple calendar' : 'Calendar feed';
+  const same = sources.filter(x => !x.name && x.provider === src.provider);
+  return same.length > 1 ? `${kind} ${same.indexOf(src) + 1}` : kind;
+}
+
+/**
+ * Whose timetable a member's calendar is likely to hold. A parent's calendar often holds a child's school feed, so an
+ * adult's calendar defaults to the first child, and to the adult only in a household with none.
+ */
+export function studentForCalendar(members, memberId) {
+  const isAdult = m => ['adult', 'admin', 'owner'].includes(m.role);
+  const people = members.filter(m => m.role !== 'guest'), owner = people.find(m => m.id === memberId);
+  return owner && !isAdult(owner) ? owner : people.find(m => !isAdult(m)) ?? owner ?? people[0];
+}

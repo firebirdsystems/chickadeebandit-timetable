@@ -1,11 +1,12 @@
 // Calendars in the shapes real school systems export, from their documentation, parsers built against real exports,
 // and published sample files (see the plan's "Calendar formats seen" notes). Each is imported with the review's
 // defaults and checked on dates after the export ends, where only a right timetable shows the right lessons.
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { parseIcs } from '../src/ics.js';
 import { candidateForFit, checkObservedDays, inferTimetable } from '../src/infer.js';
 import { candidateRows } from '../src/import.js';
-import { addDays, anchorFromPhase, clipExceptions, mondayOf, projectSchoolDays, weekday } from '../src/logic.js';
+import { anchorFromPhase, clipExceptions, projectSchoolDays } from '../src/logic.js';
+import { addDays, mondayOf, weekday } from './dates.mjs';
 
 const TODAY = '2026-09-16';
 const range = (a, b) => { const out = []; for (let d = a; d <= b; d = addDays(d, 1)) out.push(d); return out; };
@@ -273,8 +274,8 @@ describe('lessons on a day with its own bell times, next to other days\' periods
     if (day === 2) observations.push(lesson(date, '09:00', '09:45', 'Art'), lesson(date, '10:15', '11:00', 'French'));
     if (day === 3 || day === 4) observations.push(lesson(date, '10:15', '11:00', `Day ${day}`));
   }
-  const inference = inferTimetable({ observations, warnings: [], errors: [] });
-  const c = candidateForFit(inference, observations);
+  let c;
+  beforeEach(() => { c = candidateForFit(inferTimetable({ observations, warnings: [], errors: [] }), observations); });
 
   it('offers a lesson seen once in its own period only, and it saves', () => {
     expect(c.errors).toEqual([]);

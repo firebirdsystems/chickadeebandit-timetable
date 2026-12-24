@@ -1,6 +1,6 @@
 // Import pipeline (plan §5): parse → candidate → review → multi-batch draft → activate.
 // Pure functions only; index.html owns the DOM, network and ids.
-import { userError, validateDayLessons, validateLessons, validatePeriods, validTime } from './logic.js';
+import { addDays, anchorFromPhase, clipExceptions, daysBetween, userError, validateDayLessons, validateLessons, validatePeriods, validTime } from './logic.js';
 
 // `text` and `notes` match the editor's maxlength on subject/room/teacher/period label and notes.
 // Days may run their own bell times, so a timetable can have more periods than any one day uses; lessons stay bounded
@@ -542,4 +542,101 @@ export function planImportBatches(draft, periods, lessons, exceptions, { prefix,
 export async function digestText(text, subtle = globalThis.crypto?.subtle) {
   const hash = await subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ─── The review form ──────────────────────────────────────────────────────
+// `r` is the page's import review and `v` the form's values, where a ticked box is 'on'.
+
+/**
+ * The candidate with the lessons ticked on the form. Lessons seen only once are listed with a box each: a day filled
+ * from its one date starts ticked, a lesson that may have just started does not. The candidate's lessons already hold
+ * the ticked defaults.
+ */
+export function chosenCandidate(r, v) {
+  const c = r.candidate, once = c.ics?.seenOnce ?? [];
+  if (!once.length) return c;
+  const cell = l => `${l.slot}|${l.period_key}`, on = i => v[`once:${i}`] === 'on';
+  const off = new Set(once.flatMap((o, i) => (o.ticked && !on(i) ? o.lessons.map(cell) : [])));
+  return { ...c, lessons: [...c.lessons.filter(l => !off.has(cell(l))), ...once.flatMap((o, i) => (!o.ticked && on(i) ? o.lessons : []))]
+    .sort((a, b) => a.slot - b.slot || a.period_key.localeCompare(b.period_key)) };
+}
+
+/** Whether what was compared is still the student's active timetable (`active`, if they have one), as it is now. */
+export function comparisonIsReady(r, active) {
+  const c = r.compare;
+  if (c?.student !== r.student) return false;
+  if (c.state === 'none') return !active;
+  return c.state === 'ready' && !!active && c.timetable.id === active.id && c.timetable.revision === active.revision;
+}
+
+/** How many of the replaced timetable's holidays and overrides the new term leaves out. */
+export function keptOutsideNote(base, start, end) {
+  if (!start || !end || start > end) return '';
+  const n = base.exceptions.length - clipExceptions(base.exceptions, start, end).length;
+  return n ? ` (${n} outside the new term ${n === 1 ? 'is' : 'are'} left out)` : '';
+}
+
+/**
+ * Until the known date is edited, it follows the term: the calendar's first school day in the term that no kept
+ * holiday or override covers (its last, when "Day N" labels repeat or skip a day), with its week or day number.
+ * Returns the form values to change, or null when there is nothing to move.
+ */
+export function followedDate(r, v) {
+  const ics = r.candidate.ics;
+  if (!ics || r.phaseEdited) return null;
+  const start = v.start_date ?? r.values?.start_date ?? ics.term?.start, end = v.end_date ?? r.values?.end_date ?? ics.term?.end;
+  if (!start || !end) return null;
+  const kept = r.compare?.state === 'ready' && r.compare.student === r.student && (r.values?.keep_exceptions ?? 'on') === 'on' ? clipExceptions(r.compare.exceptions, start, end) : [];
+  const usable = ics.assignments.filter(x => x.date >= start && x.date <= end && !kept.some(e => e.start_date <= x.date && x.date <= e.end_date) && !ics.labelMismatches?.includes(x.date));
+  const a = ics.phase?.latest ? usable.at(-1) : usable[0];
+  if (!a) return null;
+  const phase = String((r.candidate.cycle_kind === 'weekly' ? Math.floor(a.slot / 7) : a.slot) + 1);
+  if (a.date === (r.values?.phase_date ?? ics.phase?.date) && phase === (r.values?.phase ?? String(ics.phase?.phase))) return null;
+  return { phase_date: a.date, phase };
+}
+
+/** The ticked days off as ranges inside the term, split around the days `kept` already covers. */
+function tickedDaysOff(holidays, v, t, kept) {
+  const covered = d => kept.some(e => e.start_date <= d && d <= e.end_date);
+  const ranges = holidays.filter((h, i) => v[`holiday:${i}`] === 'on').flatMap(h => (h.dates
+    ? h.dates.filter(d => d >= t.start_date && d <= t.end_date).map(d => ({ start_date: d, end_date: d, label: h.label }))
+    : [{ start_date: h.start_date < t.start_date ? t.start_date : h.start_date, end_date: h.end_date > t.end_date ? t.end_date : h.end_date, label: h.label }]));
+  return ranges.flatMap(h => {
+    const out = [];
+    let run = null;
+    for (let d = h.start_date; d <= h.end_date; d = addDays(d, 1)) {
+      if (covered(d)) run = null;
+      else if (run) run.end_date = d;
+      else out.push(run = { ...h, start_date: d, end_date: d });
+    }
+    return out;
+  });
+}
+
+/**
+ * The draft an import would save from the review form. Replacing a timetable keeps its holidays and overrides
+ * (if ticked); a calendar import adds the ticked days off, clipped to the term and to days no kept holiday or override
+ * covers. The known date must be inside the term; its day number counts past those days, exactly as the projection will.
+ */
+export function draftFromReview(r, v, { member_id, candidate: c, actor, now, newId }) {
+  // Dates first: a half-typed year (0202) is a real date, and a known date far from the term makes the projection crawl.
+  for (const k of ['start_date', 'end_date', 'phase_date']) {
+    const d = String(v[k] ?? '');
+    if (!d) throw userError('Fill in the term dates and a known school date.');
+    if (d < '2000-01-01' || d > '2099-12-31') throw userError('Use dates between 2000 and 2099.');
+  }
+  if (daysBetween(v.start_date, v.end_date) > 400) throw userError('A term must span 1–366 days.');
+  if (v.start_date <= v.end_date && (v.phase_date < v.start_date || v.phase_date > v.end_date)) throw userError('Choose a known school date inside the term.');
+  const t = {
+    id: newId(), member_id, name: String(v.name ?? '').trim(), cycle_kind: c.cycle_kind, cycle_length: c.cycle_length, anchor_date: '',
+    start_date: v.start_date, end_date: v.end_date, override_consumes_cycle_day: v.consumes === 'on' ? 1 : 0, status: 'draft', revision: 0,
+    export_mode: 'off', created_by: actor, created_at: now(), updated_at: now(), source_kind: r.source_kind, source_digest: r.digest,
+  };
+  const current = r.compare?.student === r.student && r.compare.state === 'ready' ? r.compare : null;
+  const own = e => ({ ...e, id: newId(), timetable_id: t.id, created_by: actor });
+  const kept = current && v.keep_exceptions === 'on' ? clipExceptions(current.exceptions, t.start_date, t.end_date).map(own) : [];
+  const closed = tickedDaysOff(c.ics?.holidays ?? [], v, t, kept).map(h => own({ ...h, kind: 'no_school', override_slot: null }));
+  const exceptions = [...kept, ...closed];
+  t.anchor_date = anchorFromPhase(v.phase_date, c.cycle_kind, c.cycle_length, Number(v.phase) - 1, exceptions, t.override_consumes_cycle_day);
+  return { t, current, kept, closed, exceptions };
 }

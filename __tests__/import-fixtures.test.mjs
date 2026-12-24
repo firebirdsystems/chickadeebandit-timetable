@@ -2,7 +2,7 @@
 // gets: a SIMS portal copy, a PowerSchool-style CSV, a Google Sheets download and an HTML table
 // pasted from a school site. Expectations are what the review screen should show before saving.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { BATCH_LIMITS, buildCandidate, candidateRows, parseTimetableText, planImportBatches } from '../src/import.js';
 import { columnSlots, projectSchoolDays, anchorFromPhase } from '../src/logic.js';
 
@@ -28,7 +28,8 @@ function saves(c) {
 }
 
 describe('UK SIMS portal copy (two-week grid, multi-line cells)', () => {
-  const c = load('uk-sims-week-ab.tsv');
+  let c;
+  beforeEach(() => { c = load('uk-sims-week-ab.tsv'); });
 
   it('reads a two-week cycle with registration and four lessons, skipping break and lunch', () => {
     expect(c.errors).toEqual([]);
@@ -52,7 +53,8 @@ describe('UK SIMS portal copy (two-week grid, multi-line cells)', () => {
 });
 
 describe('US PowerSchool-style CSV (six-day rotation, 12-hour times)', () => {
-  const c = load('us-rotation-6day.csv');
+  let c;
+  beforeEach(() => { c = load('us-rotation-6day.csv'); });
 
   it('reads numbered cycle days as a six-day rotation with eight afternoon-correct bells', () => {
     expect(c.errors).toEqual([]);
@@ -76,7 +78,8 @@ describe('US PowerSchool-style CSV (six-day rotation, 12-hour times)', () => {
 });
 
 describe('Google Sheets download (BOM, CRLF, seconds, spacer row)', () => {
-  const c = load('google-sheets-week-ab.csv');
+  let c;
+  beforeEach(() => { c = load('google-sheets-week-ab.csv'); });
 
   it('reads a week A/B timetable and splits the double science practical', () => {
     expect(c.errors).toEqual([]);
@@ -92,7 +95,8 @@ describe('Google Sheets download (BOM, CRLF, seconds, spacer row)', () => {
 });
 
 describe('School website table pasted into the textarea', () => {
-  const c = load('portal-paste-weekly.tsv');
+  let c;
+  beforeEach(() => { c = load('portal-paste-weekly.tsv'); });
 
   it('reads afternoon times without am/pm and says so', () => {
     expect(c.errors).toEqual([]);

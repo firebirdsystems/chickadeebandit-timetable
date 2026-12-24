@@ -2,7 +2,7 @@
 // No library. Recurrences are expanded only inside the requested window, with explicit caps.
 import { addDays, dateFromDay, dayNumber, mod, weekday } from './logic.js';
 
-export const ICS_LIMITS = { bytes: 2_000_000, events: 5_000, perRule: 500, occurrences: 20_000 };
+export const ICS_LIMITS = { bytes: 2_000_000, events: 5_000, perRule: 500, occurrences: 20_000, steps: 3_000_000 };
 
 // Zone names Outlook/Exchange-based school portals write instead of IANA names.
 const WINDOWS_ZONES = {
@@ -532,7 +532,7 @@ export function parseIcs(text, { timezone, from, to }) {
     if (first < fromDay - 1) outside.add(event);
     let seen = 0, emitted = 0;
     for (let n = begin; n <= finish; n++) {
-      if (++iterations > 3_000_000) return fail('The calendar\'s repeating events go back too far to read. Export only this school year.');
+      if (++iterations > ICS_LIMITS.steps) return fail('The calendar\'s repeating events go back too far to read. Export only this school year.');
       const date = dateFromDay(n);
       // DTSTART on a day the rule does not name is not an occurrence (as Outlook and Google treat it).
       const matches = rule.freq === 'WEEKLY'

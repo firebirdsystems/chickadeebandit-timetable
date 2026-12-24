@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseIcs } from '../src/ics.js';
 import { candidateForFit, inferTimetable } from '../src/infer.js';
-import { addDays, anchorFromPhase, clipExceptions, mondayOf, projectSchoolDays, weekday } from '../src/logic.js';
+import { anchorFromPhase, clipExceptions, projectSchoolDays } from '../src/logic.js';
+import { addDays, mondayOf, weekday } from './dates.mjs';
 
 const TODAY = '2026-09-16';
 const BELLS = [['08:50', '09:50'], ['09:50', '10:50'], ['11:10', '12:10'], ['12:10', '13:10'], ['14:00', '15:00']];

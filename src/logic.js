@@ -169,3 +169,101 @@ export function matchingLessonIds(lessons, query, match) {
   if (!String(query ?? '').trim()) return null;
   return new Set(lessons.filter(l => match(query, searchableFields(l))).map(l => l.id));
 }
+
+// ─── What the page saves ──────────────────────────────────────────────────
+// The page passes in who is saving (`actor`), the time and an id maker, so all of this runs without a browser.
+const TABLE_PREFIX = 'app_timetable__';
+
+/** The calendar date `at` falls on in `timezone`. */
+export function dateInZone(at, timezone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at).map(x => [x.type, x.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/** Multi-row INSERTs, none with more than 100 bound values. */
+export function insertRows(table, columns, rows, chunkSize = 20) {
+  const size = Math.min(chunkSize, Math.floor(100 / columns.length)), statements = [];
+  for (let i = 0; i < rows.length; i += size) {
+    const chunk = rows.slice(i, i + size);
+    statements.push({
+      sql: `INSERT INTO ${TABLE_PREFIX}${table} (${columns.join(',')}) VALUES ${chunk.map(() => `(${columns.map(() => '?').join(',')})`).join(',')}`,
+      params: chunk.flatMap(row => columns.map(c => (row[c] === undefined ? '' : row[c]))),
+    });
+  }
+  return statements;
+}
+
+/** Rewrites the dated school days other apps and the calendar feed read. */
+export function schoolDayStatements(t, exceptions, actor) {
+  const rows = projectSchoolDays(t, exceptions).map(r => ({ ...r, created_by: actor }));
+  return [
+    { sql: `DELETE FROM ${TABLE_PREFIX}school_days WHERE timetable_id = ?`, params: [t.id] },
+    ...insertRows('school_days', ['id', 'timetable_id', 'day_date', 'slot', 'created_by'], rows, 20),
+  ];
+}
+
+/** Archives `previous` (if any) and makes `t` the active timetable, each at the revision it was read at. */
+export function replaceActiveStatements(t, previous, exceptions, { now, actor }) {
+  const setStatus = (status, row) => ({
+    sql: `UPDATE ${TABLE_PREFIX}timetables SET status = '${status}', revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
+    params: [now, row.id, row.revision], requireChanges: true,
+  });
+  return [...(previous ? [setStatus('archived', previous)] : []), setStatus('active', t), ...schoolDayStatements(t, exceptions, actor)];
+}
+
+function addMinutes(time, minutes) {
+  const [h, m] = time.split(':').map(Number), n = h * 60 + m + minutes;
+  if (n >= 1440) throw userError('Bell schedule must fit within one day.');
+  return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+}
+
+/** The evenly spaced bell periods a new timetable starts with, from the setup form's values. */
+export function planStarterPeriods(v, { timetable_id, actor, newId }) {
+  const count = Number(v.period_count), duration = Number(v.period_minutes), gap = Number(v.break_minutes);
+  const within = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  if (!within(count, 0, 12) || !within(duration, 10, 120) || !within(gap, 0, 60)) throw userError('Use 0–12 bell periods, 10–120 lesson minutes and 0–60 break minutes.');
+  const rows = Array.from({ length: count }, (_, i) => {
+    const start_time = addMinutes(v.first_start, i * (duration + gap));
+    return { id: newId(), timetable_id, label: `Period ${i + 1}`, start_time, end_time: addMinutes(start_time, duration), sort_order: i, created_by: actor };
+  });
+  validatePeriods(rows);
+  return rows;
+}
+
+/** Week A's lessons, copied to the same days of Week B. */
+export function weekBFromWeekA(lessons, { actor, newId }) {
+  return lessons.filter(l => l.slot >= 0 && l.slot <= 4).map(l => ({ ...l, id: newId(), slot: l.slot + 7, created_by: actor }));
+}
+
+/** Term exceptions as typed, one per line: `no_school | start | end | label` or `day_override | date | slot | label`. */
+export function parseExceptions(text, { timetable_id, actor, newId }) {
+  return String(text ?? '').trim().split('\n').filter(Boolean).map(line => {
+    const [kind, first, second, label = ''] = line.split('|').map(x => x.trim());
+    const row = { id: newId(), timetable_id, kind, start_date: first, label, created_by: actor };
+    if (kind === 'no_school') return { ...row, end_date: second, override_slot: null };
+    if (kind === 'day_override') return { ...row, end_date: first, override_slot: Number(second) };
+    throw userError('Exception lines start with no_school or day_override.');
+  });
+}
+
+// ─── The lesson grid ──────────────────────────────────────────────────────
+/** Grid rows in time order: days with their own bell times add overlapping periods. */
+export function orderedPeriods(periods) {
+  return [...periods].sort((a, b) => a.start_time.localeCompare(b.start_time) || a.end_time.localeCompare(b.end_time) || Number(a.sort_order) - Number(b.sort_order));
+}
+/** The earliest lesson that already fills this day during an overlapping period, so this cell cannot take one. */
+export function fillingLesson(slot, period, lessons, periods) {
+  const byId = new Map(periods.map(p => [p.id, p])), startOf = l => byId.get(l.period_id).start_time;
+  return lessons.filter(o => o.slot === slot && byId.has(o.period_id) && overlappingPeriod(period, [byId.get(o.period_id)]))
+    .sort((a, b) => startOf(a).localeCompare(startOf(b)))[0] ?? null;
+}
+/** Where "Save and next" goes: down the day, then on to the next one, past cells another period's lesson fills. */
+export function nextFreeCell(cell, slots, rows, lessons, periods) {
+  let p = rows.findIndex(x => x.id === cell.periodId), c = slots.findIndex(x => x.slot === cell.slot);
+  for (let n = 0; n < rows.length * slots.length; n++) {
+    p++;
+    if (p >= rows.length) { p = 0; c = (c + 1) % slots.length; }
+    if (!fillingLesson(slots[c].slot, rows[p], lessons, periods)) break;
+  }
+  return { slot: slots[c].slot, periodId: rows[p].id };
+}

@@ -19,7 +19,7 @@ describe('creating a timetable', () => {
       FormData: class { constructor(form) { return Object.entries(form.values); } },
       form: { values: { student: 'student', name: 'School', cycle_kind: 'weekly', cycle_length: '1', phase: '0', phase_date: '2026-09-14', start_date: '2026-09-14', end_date: '2026-12-18' } },
     });
-    vm.runInContext(source('async function createTimetable(', 'function activationStatements('), context);
+    vm.runInContext(source('async function createTimetable(', 'const activationStatements='), context);
     return { context, messages, run: () => vm.runInContext('createTimetable(form)', context) };
   };
 
@@ -51,7 +51,7 @@ describe('saving through guarded', () => {
       batch: vi.fn(async () => { if (batchFails) throw new Error('Stale state claim'); }),
       refresh: vi.fn(async () => { if (refreshFails) context.error = 'Timetable changed while loading.'; }),
     });
-    vm.runInContext(source('function updateGuard(', 'function insertRows('), context);
+    vm.runInContext(source('function updateGuard(', 'const projectionStatements='), context);
     return context;
   };
 
@@ -96,7 +96,7 @@ describe('saving a lesson', () => {
       crypto: { randomUUID: () => 'new' }, openCell: (slot, id) => opened.push([slot, id]),
     });
     vm.runInContext(source('async function saveLesson(', 'async function clearLesson('), context);
-    vm.runInContext(source('function periodRows(', 'function openCell('), context);
+    vm.runInContext(source('const periodRows=', 'function openCell('), context);
     await expect(vm.runInContext(`saveLesson(${JSON.stringify({ subject: 'Maths', color: '', notes: '' })}, 'save')`, context)).rejects.toThrow('This overlaps Late start (Wed 1, 08:30–10:00) on this day.');
     expect(context.guarded).not.toHaveBeenCalled();
     // Rows run in time order (P1, Wed 1, P2); on Wednesday, P1 and P2 sit under the late start, so "next" from Tuesday's P2 lands on Wed 1.

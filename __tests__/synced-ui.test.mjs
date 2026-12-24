@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
+import { addDays } from './dates.mjs';
 import * as logic from '../src/logic.js';
 import * as importer from '../src/import.js';
 import * as inferer from '../src/infer.js';
@@ -14,7 +15,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const KEY = 'family.calendar.member:kid';
 // Six weeks of the same Monday–Friday lessons from one feed, plus a family calendar on the same Google account.
 const lessons = Array.from({ length: 30 }, (_, i) => {
-  const date = logic.addDays('2026-09-21', Math.floor(i / 5) * 7 + (i % 5));
+  const date = addDays('2026-09-21', Math.floor(i / 5) * 7 + (i % 5));
   return { id: `ical:u${i}:x`, connectionId: 'feed', familyMemberId: 'kid', title: ['Maths', 'English', 'Art', 'PE', 'Music'][i % 5], startAt: `${date}T08:30:00.000Z`,
     endAt: `${date}T09:30:00.000Z`, allDay: false, location: 'R1', description: null, calendarName: null, updatedAt: 'x' };
 });

@@ -160,15 +160,28 @@ describe('ICS review fixes', () => {
     expect(read(text, { timezone: 'America/New_York' }).warnings).toEqual([]);
   });
 
-  it('starts long-running rules at the window instead of their first date, and refuses runaway expansion', () => {
+  const endless = () => cal(...Array.from({ length: 30 }, (_, i) => ['DTSTART:16010101T090000Z', 'DURATION:PT1H', `UID:${i}`, 'SUMMARY:Old', 'RRULE:FREQ=DAILY;COUNT=999999']));
+  const TOO_FAR = "The calendar's repeating events go back too far to read. Export only this school year.";
+
+  it('starts long-running rules at the window instead of their first date', () => {
     const ancient = Array.from({ length: 50 }, (_, i) => ['DTSTART:16010101T090000Z', 'DURATION:PT1H', `UID:${i}`, 'SUMMARY:Old', 'RRULE:FREQ=DAILY;UNTIL=20260902T000000Z']);
     const parsed = read(cal(...ancient));
     expect(parsed.errors).toEqual([]);
     expect(parsed.observations).toHaveLength(50);
     expect(parsed.warnings).toEqual(['50 events have dates outside 2026-09-01 to 2027-08-31; those dates were ignored.']);
-    const counted = Array.from({ length: 30 }, (_, i) => ['DTSTART:16010101T090000Z', 'DURATION:PT1H', `UID:${i}`, 'SUMMARY:Old', 'RRULE:FREQ=DAILY;COUNT=999999']);
-    expect(read(cal(...counted)).errors).toEqual(["The calendar's repeating events go back too far to read. Export only this school year."]);
-  // Walking to the 3M-day cap takes about 4.5s on a laptop, too close to the 5s default.
+  });
+
+  it('refuses rules that would walk past the limit on steps', () => {
+    const { steps } = ICS_LIMITS;
+    expect(steps).toBe(3_000_000);
+    ICS_LIMITS.steps = 20_000;
+    try { expect(read(endless()).errors).toEqual([TOO_FAR]); } finally { ICS_LIMITS.steps = steps; }
+  });
+
+  // Walking to the real limit takes about 4.5s on a laptop, too close to the 5s default. A mutation run would repeat it
+  // for every change to ics.js, so there the test above stands in for it.
+  it.skipIf(process.env.STRYKER_MUTATOR_WORKER)('refuses runaway expansion at the real limit, in time', () => {
+    expect(read(endless()).errors).toEqual([TOO_FAR]);
   }, 20_000);
 
   it('applies a changed occurrence whose original date is before the window or excluded', () => {

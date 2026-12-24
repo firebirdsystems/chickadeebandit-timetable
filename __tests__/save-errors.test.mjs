@@ -41,9 +41,9 @@ function setup(values) {
     },
   });
   for (const [start, end] of [
-    ['function updateGuard(', 'function insertRows('],
-    ['function insertRows(', 'function addMinutes('],
-    ['function readExceptions(', 'function openCell('],
+    ['function updateGuard(', 'const projectionStatements='],
+    ['const projectionStatements=', 'const starterPeriods='],
+    ['const readExceptions=', 'function openCell('],
     ['function render(preserveForms=', 'function renderContent('],
   ]) vm.runInContext(source(start, end), context);
   return { context, batch, refresh, form: () => form, run: code => vm.runInContext(code, context) };

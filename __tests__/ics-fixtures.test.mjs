@@ -3,7 +3,7 @@
 // Outlook file with a Windows zone name, repeat rules and changed occurrences. They are written from knowledge
 // of those formats, not collected from schools.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { parseIcs } from '../src/ics.js';
 import { candidateRows, planImportBatches } from '../src/import.js';
 import { candidateForFit, checkObservedDays, inferTimetable } from '../src/infer.js';
@@ -33,7 +33,8 @@ function saved(c, ticked) {
 }
 
 describe('Arbor-style UK export (Week A/B, Europe/London, one event per lesson)', () => {
-  const { parsed, inference, c } = load('uk-arbor-week-ab.ics', 'Europe/London');
+  let parsed, inference, c;
+  beforeEach(() => { ({ parsed, inference, c } = load('uk-arbor-week-ab.ics', 'Europe/London')); });
 
   it('infers a two-week cycle with five periods across the October clock change', () => {
     expect(parsed.warnings).toEqual([]);
@@ -74,7 +75,8 @@ describe('Arbor-style UK export (Week A/B, Europe/London, one event per lesson)'
 });
 
 describe('Google Calendar copy of a US district feed (6-day rotation, "Day N" labels, UTC times)', () => {
-  const { parsed, inference, c } = load('us-google-rotation-markers.ics', 'America/New_York');
+  let parsed, inference, c;
+  beforeEach(() => { ({ parsed, inference, c } = load('us-google-rotation-markers.ics', 'America/New_York')); });
 
   it('infers the six-day rotation from the labels, with seven bells either side of daylight saving', () => {
     expect(parsed.warnings).toEqual([]);
@@ -108,7 +110,8 @@ describe('Google Calendar copy of a US district feed (6-day rotation, "Day N" la
 });
 
 describe('Outlook export (weekly, Windows zone name, repeat rules, changed occurrences)', () => {
-  const { parsed, inference, c } = load('outlook-sydney-weekly.ics', 'Australia/Sydney');
+  let parsed, inference, c;
+  beforeEach(() => { ({ parsed, inference, c } = load('outlook-sydney-weekly.ics', 'Australia/Sydney')); });
 
   it('expands the repeat rules into a one-week timetable', () => {
     expect(parsed.warnings).toEqual([]);
