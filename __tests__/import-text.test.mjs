@@ -61,7 +61,15 @@ describe('times', () => {
 });
 
 // Now read as 00:00-09:00: after a range is refused, the search goes on from inside its first number.
-describe('a range typed backwards from ten o’clock', () => { it.todo('10:00-09:00 is refused, not read from its second digit'); });
+describe('a range typed backwards from ten o’clock', () => {
+  it('is refused, not read from its second digit', () => {
+    for (const text of ['10:00-09:00', 'P3 10:00-09:00', '12:30 - 11:00', '10:00-10:00']) expect(parseTimeRange(text), text).toBeNull();
+  });
+  it('does not hide a real range after it', () => {
+    expect(parseTimeRange('10:00-09:00-09:50')).toMatchObject({ start_time: '09:00', end_time: '09:50' });
+    expect(parseTimeRange('P1 - 08:30-09:15')).toMatchObject({ start_time: '08:30', end_time: '09:15' });
+  });
+});
 
 describe('parseDayLabel', () => {
   it('reads a weekday with its week, or a day number', () => {

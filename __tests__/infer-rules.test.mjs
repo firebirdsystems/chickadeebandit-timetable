@@ -217,8 +217,32 @@ describe('the suggested term', () => {
   });
 });
 
-// Now refused as having no repeating cycle: with few weeks on each side, the closest cycle is a long one with few changes.
-describe('a timetable that changes completely after six weeks', () => { it.todo('is read from the change on, as one that changes after eight is'); });
+// With few weeks on each side the closest cycle is a long one with few changes, so the weeks are split at a Monday.
+describe('a timetable that changes completely within a few months', () => {
+  const split = (before, after, { offset = 0, subject = (d, p, old) => `${old ? 'Old' : 'New'} ${DAYS[weekday(d)]} ${p + 1}` } = {}) => {
+    const cut = nth(offset, before);
+    return infer(everyWeek(before + after, { subject: (d, p) => subject(d, p, d < cut) }));
+  };
+  it('is read from the change on', () => {
+    for (const [before, after] of [[6, 6], [5, 5], [4, 4], [6, 4], [4, 9]]) {
+      const r = split(before, after), at = nth(0, before);
+      expect([r.errors, r.changedFrom, r.fits[0]?.cycle_kind, r.fits[0]?.cycle_length], `${before} + ${after}`).toEqual([[], at, 'weekly', 1]);
+      expect(r.warnings).toEqual([`The timetable changed on ${at}: lessons before then follow a different timetable, so only lessons from ${at} are used.`]);
+    }
+    const lessons = everyWeek(12, { subject: (d, p) => `${d < nth(0, 6) ? 'Old' : 'New'} ${DAYS[weekday(d)]} ${p + 1}` });
+    expect(on(build(lessons), 0)).toEqual(['08:30 New Mon 1', '09:25 New Mon 2']);
+  });
+  it('is read when the same subjects are all moved to other days', () => {
+    const r = split(6, 6, { subject: (d, p, old) => `${DAYS[(weekday(d) + (old ? 0 : 2)) % 5]} ${p + 1}` });
+    expect([r.errors, r.changedFrom]).toEqual([[], nth(0, 6)]);
+  });
+  it('is refused with under four weeks after the change, or when no weeks agree', () => {
+    expect(split(6, 3).errors[0]).toMatch(/^No repeating weekly or rotating cycle/);
+    let n = 0;
+    const jumbled = infer(everyWeek(12, { subject: () => `S${(n = (n * 48271 + 11) % 2147483647) % 23}` }));
+    expect([jumbled.fits.length, jumbled.changedFrom]).toEqual([0, undefined]);
+  });
+});
 
 describe('checkObservedDays', () => {
   const t = more => ({ id: 't', name: 'T', cycle_kind: 'weekly', cycle_length: 1, start_date: FIRST, end_date: nth(4, 0), anchor_date: FIRST, override_consumes_cycle_day: 0, ...more });

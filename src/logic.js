@@ -241,6 +241,7 @@ export function parseExceptions(text, { timetable_id, actor, newId }) {
     const [kind, first, second, label = ''] = line.split('|').map(x => x.trim());
     const row = { id: newId(), timetable_id, kind, start_date: first, label, created_by: actor };
     if (kind === 'no_school') return { ...row, end_date: second, override_slot: null };
+    if (kind === 'day_override' && !/^\d+$/.test(second ?? '')) throw userError('A day_override line needs the number of the cycle day to run, after the date.');
     if (kind === 'day_override') return { ...row, end_date: first, override_slot: Number(second) };
     throw userError('Exception lines start with no_school or day_override.');
   });

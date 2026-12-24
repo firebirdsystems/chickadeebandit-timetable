@@ -82,7 +82,8 @@ export function parseTimeRange(text) {
     if (!m) return null;
     const range = rangeFrom(source, m);
     if (range) return range;
-    from += m.index + 1;
+    // Past the whole first time, never into it: "10:00-09:00" must not be read again as "0:00-09:00".
+    from += m.index + m[1].length;
   }
   return null;
 }

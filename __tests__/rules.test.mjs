@@ -229,8 +229,12 @@ describe('weekBFromWeekA', () => {
 
 describe('parseExceptions', () => {
   const parse = text => parseExceptions(text, { timetable_id: 'tt', actor: 'mum', newId });
-  // Today `Number('')` makes it slot 0, so the date silently runs the first day of the cycle.
-  it.todo('refuses a day_override line whose slot is blank');
+  it('refuses a day_override line whose slot is blank or not a number', () => {
+    for (const line of ['day_override | 2026-09-16 | | Sports day', 'day_override | 2026-09-16', 'day_override | 2026-09-16 | two', 'day_override | 2026-09-16 | -1', 'day_override | 2026-09-16 | 1.5']) {
+      expect(() => parse(line), line).toThrow('A day_override line needs the number of the cycle day to run, after the date.');
+    }
+    expect(parse('day_override | 2026-09-16 | 0')[0].override_slot).toBe(0);
+  });
 
   it('reads one exception a line', () => {
     expect(parse('  no_school | 2026-09-21 | 2026-09-25 | Half term\n\nday_override|2026-09-16|7|Sports day\nno_school | 2026-10-01 | 2026-10-01\n')).toEqual([

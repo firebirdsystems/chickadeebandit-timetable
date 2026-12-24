@@ -12,6 +12,7 @@ export const FIT = { repeated: 0.8, agree: 0.9, markers: 0.05, gain: 0.02, minGa
 const MARKER_DAY = /^(?:(?:timetable|cycle|rotation|school)\s+)?day\s*(\d{1,2})$/i;
 const MARKER_WEEK = /^(?:(?:timetable|cycle)\s+)?week\s*([a-d]|[1-4])$/i;
 const MAX_LISTED = 50;
+const MAX_SPLIT_WEEKS = 26;
 const SCHOOL_WORDS = /\b(?:school|college|academy|campus|high|middle|elementary|primary|secondary|grammar|lyc[ée]e|gymnasium)\b/i;
 
 const norm = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -376,6 +377,15 @@ function score(data, kind, length, options) {
   return { cycle_kind: kind, cycle_length: length, total, repeated, agree, markerMismatches, lessonsFit, fits };
 }
 
+// Whether at least half of the lessons from a date on were not on their weekday before it. Lessons that only moved to
+// another time of the same day (clocks changing in one zone and not the other) are not a new timetable.
+function mostlyNew(timed, from) {
+  const onDay = o => `${weekday(o.date)}|${norm(o.subject)}`;
+  const before = new Set(timed.filter(o => o.date < from).map(onDay));
+  const after = new Set(timed.filter(o => o.date >= from).map(onDay));
+  return [...after].filter(k => !before.has(k)).length * 2 >= after.size;
+}
+
 /**
  * Finds the cycles that explain the observed lessons. Returns every fitting cycle, the one explaining
  * the most lessons first (ties: weekly, then shorter; see below for equal top fits), dropping restatements: a multiple of a shorter fitting cycle of the same kind, and a
@@ -491,6 +501,27 @@ export function inferTimetable(parsed, { nested = false } = {}) {
         result.changedFrom = breaks.filter(date => date <= middle).at(-1) ?? middle;
         warnings.push(`Many lessons change subject from about ${result.changedFrom}. The newer subjects are used and the term starts there; import again once the calendar has four or more weeks of the new timetable, to check the cycle.`);
       }
+    }
+  }
+  // Nearly every lesson changing within a few months leaves too few weeks on each side for the check above: the closest
+  // cycle is a long one that explains the change away. The calendar is read from a Monday when the weeks before it and
+  // the weeks from it, four or more each, both follow a cycle of their own; of several, the one with the fewest changes
+  // left inside its halves is the change. Longer calendars have the weeks the check above needs.
+  if (!nested && !result.fits.length && !markerKind && weekStarts.length <= MAX_SPLIT_WEEKS) {
+    let split = null;
+    for (const from of weekStarts.slice(4, -3)) {
+      if (!mostlyNew(timed, from)) continue;
+      const part = keep => inferTimetable({ ...parsed, observations: observations.filter(keep) }, { nested: true });
+      const later = part(o => (o.all_day ? o.end_date : o.date) >= from), earlier = part(o => o.date < from);
+      if (!later.fits.length || !earlier.fits.length) continue;
+      const changes = changeStats(later.data, later.fits[0]).changed + changeStats(earlier.data, earlier.fits[0]).changed;
+      if (!split || changes < split.changes) split = { later, changes, first: lessonDates.find(date => date >= from) };
+    }
+    if (split) {
+      const { later, first } = split;
+      later.changedFrom = first;
+      later.warnings.push(`The timetable changed on ${first}: lessons before then follow a different timetable, so only lessons from ${first} are used.`);
+      return later;
     }
   }
   const span = `${lessonDates[0]} to ${lessonDates.at(-1)}`;

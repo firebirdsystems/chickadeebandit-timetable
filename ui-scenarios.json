@@ -236,6 +236,278 @@
           "text": "1 lesson matches"
         }
       ]
+    },
+    {
+      "name": "a pasted timetable is refused with a backwards time, then reviewed, imported for a student and kept",
+      "members": {
+        "grown": "adult",
+        "kid": "child"
+      },
+      "steps": [
+        {
+          "action": "open",
+          "as": "grown"
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "#importText textarea"
+        },
+        {
+          "action": "fill",
+          "as": "grown",
+          "selector": "#importText textarea",
+          "value": "Day,Start,End,Subject,Room\nMon,10:00,09:00,Maths,Rm 12"
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "#importText button.primary"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "section.card div.banner",
+          "text": "before importing"
+        },
+        {
+          "action": "expectCount",
+          "as": "grown",
+          "selector": "#importReview",
+          "count": 0
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "[data-import-back]"
+        },
+        {
+          "action": "fill",
+          "as": "grown",
+          "selector": "#importText textarea",
+          "value": "Day,Start,End,Subject,Room\nMon,08:30,09:15,Maths,Rm 12\nTue,08:30,09:15,Art,Studio\nMon,09:20,10:05,Science,Lab"
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "#importText button.primary"
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "#importReview"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "#root",
+          "text": "2 bell periods · 3 lessons"
+        },
+        {
+          "action": "select",
+          "as": "grown",
+          "selector": "#importReview [name=student]",
+          "value": "{{kid}}"
+        },
+        {
+          "action": "fill",
+          "as": "grown",
+          "selector": "#importReview [name=name]",
+          "value": "Autumn"
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "#importReview button.primary"
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "[data-testid=\"timetable-detail\"][data-status=\"active\"]"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "[data-testid=\"timetable-detail\"]",
+          "text": "Autumn"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": ".grid",
+          "text": "Maths"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": ".grid",
+          "text": "Science"
+        },
+        {
+          "action": "expectCount",
+          "as": "grown",
+          "selector": "[data-cell-state=\"lesson\"]",
+          "count": 3
+        },
+        {
+          "action": "reload",
+          "as": "grown"
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "[data-testid=\"timetable-detail\"][data-status=\"active\"]"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "[data-testid=\"timetable-detail\"]",
+          "text": "Autumn"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": ".grid",
+          "text": "Maths"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": ".grid",
+          "text": "Science"
+        },
+        {
+          "action": "expectCount",
+          "as": "grown",
+          "selector": "[data-cell-state=\"lesson\"]",
+          "count": 3
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "[data-testid=\"timetable-detail\"][data-status=\"active\"]"
+        },
+        {
+          "action": "open",
+          "as": "kid"
+        },
+        {
+          "action": "expectVisible",
+          "as": "kid",
+          "selector": "[data-testid=\"timetable-detail\"][data-status=\"active\"]"
+        },
+        {
+          "action": "expectText",
+          "as": "kid",
+          "selector": ".grid",
+          "text": "Art"
+        }
+      ]
+    },
+    {
+      "name": "a school calendar is worked out into a weekly cycle, saved with its days off, and its term can be edited",
+      "members": {
+        "grown": "adult"
+      },
+      "steps": [
+        {
+          "action": "open",
+          "as": "grown"
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "#importText textarea"
+        },
+        {
+          "action": "fill",
+          "as": "grown",
+          "selector": "#importText textarea",
+          "value": "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:1\nDTSTART:20260907T083000\nDTEND:20260907T092000\nRRULE:FREQ=WEEKLY;COUNT=8\nSUMMARY:Maths\nEND:VEVENT\nBEGIN:VEVENT\nUID:2\nDTSTART:20260908T083000\nDTEND:20260908T092000\nRRULE:FREQ=WEEKLY;COUNT=8\nSUMMARY:Art\nEND:VEVENT\nBEGIN:VEVENT\nUID:3\nDTSTART:20260909T093000\nDTEND:20260909T102000\nRRULE:FREQ=WEEKLY;COUNT=8\nSUMMARY:Music\nEND:VEVENT\nEND:VCALENDAR"
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "#importText button.primary"
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "#importReview"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "#root",
+          "text": "2 bell periods · 3 lessons"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "#importCheck",
+          "text": "land on the same week and day"
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "#importReview button.primary"
+        },
+        {
+          "action": "expectVisible",
+          "as": "grown",
+          "selector": "[data-testid=\"timetable-detail\"][data-status=\"active\"]"
+        },
+        {
+          "action": "expectCount",
+          "as": "grown",
+          "selector": "[data-cell-state=\"lesson\"]",
+          "count": 3
+        },
+        {
+          "action": "fill",
+          "as": "grown",
+          "selector": "#term [name=exceptions]",
+          "value": "day_override | 2026-09-16 | | Sports day"
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "#term button.primary"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "body",
+          "text": "A day_override line needs the number of the cycle day"
+        },
+        {
+          "action": "fill",
+          "as": "grown",
+          "selector": "#term [name=exceptions]",
+          "value": "no_school | 2026-09-14 | 2026-09-15 | Training days"
+        },
+        {
+          "action": "click",
+          "as": "grown",
+          "selector": "#term button.primary"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "[data-testid=\"timetable-detail\"]",
+          "text": "revision"
+        },
+        {
+          "action": "reload",
+          "as": "grown"
+        },
+        {
+          "action": "expectText",
+          "as": "grown",
+          "selector": "#term",
+          "text": "Training days"
+        }
+      ]
     }
   ]
 }
